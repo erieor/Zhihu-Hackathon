@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createInitial, type Result, type SimState } from "@/lib/sim";
 
-const STORAGE_KEY = "crossveil-round-v1";
+const STORAGE_KEY = "crossveil-round-v2";
 
 type Apply = (fn: (state: SimState) => Result) => Result;
 
@@ -32,7 +32,11 @@ export function SimProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
-      if (raw) setState(JSON.parse(raw) as SimState);
+      if (raw) {
+        const saved = JSON.parse(raw) as SimState;
+        if (saved.settled) sessionStorage.removeItem(STORAGE_KEY);
+        else setState(saved);
+      }
     } catch {
       sessionStorage.removeItem(STORAGE_KEY);
     }
@@ -56,7 +60,8 @@ export function SimProvider({ children }: { children: React.ReactNode }) {
       ready,
       state,
       notice,
-      start: () => setState((current) => current ?? createInitial()),
+      start: () =>
+    setState((current) => (current && !current.settled ? current : createInitial())),
       reset: () => {
         setNotice("已恢复相同的测试初始条件。");
         setState(createInitial());

@@ -61,9 +61,9 @@ export function HomeScreen() {
       <div className="fixed inset-x-0 bottom-0 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:px-8 lg:pb-10">
         <div className="mx-auto flex max-w-lg flex-col gap-2 lg:max-w-none lg:flex-row">
           <Link href="/prepare" className={cn(buttonVariants({ className: "h-11 lg:w-52" }))}>
-            {ready && state ? "查看案例准备" : "开始案例体验"}
+            {ready && state && !state.settled ? "查看案例准备" : "开始案例体验"}
           </Link>
-          {ready && state ? (
+          {ready && state && !state.settled ? (
             <Link href="/play" className={cn(buttonVariants({ variant: "outline", className: "h-11 lg:w-40" }))}>
               回到当前轮次
             </Link>

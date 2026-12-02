@@ -23,7 +23,7 @@ const sourceRows = [
 export function PrepareScreen() {
   const router = useRouter();
   const { ready, state, start } = useSim();
-  const begun = ready && state !== null;
+  const inProgress = ready && state !== null && !state.settled;
 
   function begin() {
     start();
@@ -82,9 +82,9 @@ export function PrepareScreen() {
       <div className="fixed inset-x-0 bottom-0 border-t bg-background/95 p-3 backdrop-blur">
         <div className="mx-auto flex max-w-lg flex-col gap-2 lg:max-w-3xl">
           <Button className="h-11" onClick={begin} disabled={!ready}>
-            {begun ? "回到当前轮次" : "开始经营"}
+            {inProgress ? "回到当前轮次" : "开始经营"}
           </Button>
-          {begun ? (
+          {inProgress ? (
             <p className="text-center text-xs text-muted-foreground">已有一轮进行中。再次进入不会重新初始化。</p>
           ) : null}
         </div>

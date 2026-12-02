@@ -50,7 +50,7 @@ const modules: { id: ModuleId; label: string; icon: typeof PackageIcon }[] = [
 ];
 
 export function Workbench() {
-  const { ready, state, apply } = useSim();
+  const { ready, state, apply, reset, start } = useSim();
   const [module, setModule] = useState<ModuleId>("overview");
   const [navOpen, setNavOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
@@ -69,10 +69,10 @@ export function Workbench() {
     return (
       <div className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center gap-4 px-4">
         <h1 className="text-xl font-semibold">还没有开始本轮</h1>
-        <p className="text-sm text-muted-foreground">从案例准备进入后，才会初始化一次模拟。</p>
-        <Link href="/prepare" className={cn(buttonVariants({ className: "h-11" }))}>
-          去案例准备
-        </Link>
+        <p className="text-sm text-muted-foreground">从第 1 天开始。确认选品之后才会进入采购。</p>
+        <Button className="h-11" onClick={() => start()}>
+          开始经营
+        </Button>
       </div>
     );
   }
@@ -115,6 +115,17 @@ export function Workbench() {
         </div>
         <p className="px-3 pb-2 text-xs text-muted-foreground">{TEST_DATA_LABEL} · 切换模块不会推进时间</p>
         <main className="flex-1 px-3 pb-28 lg:overflow-y-auto lg:pb-6">
+          {state.settled ? (
+            <div className="mb-4 rounded-xl border bg-background p-4">
+              <p className="font-medium">这一轮已经结束</p>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                第 {state.day} 天的结果已冻结。要再玩一局，从第 1 天重新开始。
+              </p>
+              <Button className="mt-3 h-11" onClick={() => reset()}>
+                重新体验
+              </Button>
+            </div>
+          ) : null}
           <ModulePanel state={state} module={module} />
         </main>
       </div>
@@ -126,18 +137,28 @@ export function Workbench() {
           </Button>
           {blocker ? <p className="text-xs leading-5 text-muted-foreground">{blocker}</p> : null}
           {state.settled ? (
-            <Link href="/review" className={cn(buttonVariants({ variant: "outline", className: "h-11" }))}>
-              查看复盘
-            </Link>
+            <div className="grid grid-cols-2 gap-2">
+              <Button className="h-11" onClick={() => reset()}>
+                重新体验
+              </Button>
+              <Link href="/review" className={cn(buttonVariants({ variant: "outline", className: "h-11" }))}>
+                查看复盘
+              </Link>
+            </div>
           ) : null}
           <MessagePeek stateMessages={state.messages.slice(0, 3)} />
         </div>
       </aside>
       <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 p-3 backdrop-blur lg:hidden" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
         {state.settled ? (
-          <Link href="/review" className={cn(buttonVariants({ className: "h-11 w-full" }))}>
-            查看复盘
-          </Link>
+          <div className="grid grid-cols-2 gap-2">
+            <Button className="h-11" onClick={() => reset()}>
+              重新体验
+            </Button>
+            <Link href="/review" className={cn(buttonVariants({ variant: "outline", className: "h-11" }))}>
+              查看复盘
+            </Link>
+          </div>
         ) : (
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" className="h-11" onClick={openTask} disabled={!task}>
