@@ -1,6 +1,6 @@
 export function cny(value: number) {
   const sign = value < 0 ? "-" : "";
-  return `${sign}¥${Math.abs(value).toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
+  return `${sign}¥${Math.abs(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function thb(value: number) {

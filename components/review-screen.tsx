@@ -2,20 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSim } from "@/components/sim-provider";
 import { cny, pct, thb } from "@/lib/format";
-import { baselineState, report, type Report } from "@/lib/sim";
+import { confirmObserve, report } from "@/lib/sim";
 import { TEST_DATA_LABEL } from "@/lib/test-params";
 
 export function ReviewScreen() {
   const router = useRouter();
-  const { ready, state, reset } = useSim();
-  const base = useMemo(() => report(baselineState()), []);
+  const { ready, state, reset, apply } = useSim();
 
   if (!ready) return <p className="p-6 text-sm text-muted-foreground">加载中</p>;
   if (!state) {
@@ -45,7 +43,7 @@ export function ReviewScreen() {
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {state.settled
               ? "状态已冻结。未完成订单和未回款仍保留在下面的数字里。"
-              : "走到第 30 天并完成当前任务后，这里才会冻结本轮结果。"}
+              : "走到第 30 天并完成当天业务，或提前结束后，这里的数字才会冻结。"}
           </p>
         </div>
         <section className="grid grid-cols-2 gap-2">
@@ -56,25 +54,21 @@ export function ReviewScreen() {
           <Metric label="履约率" value={pct(user.fulfillRate)} />
           <Metric label="库存" value={`${user.inventoryUnits} 件`} />
           <Metric label="未结算" value={cny(user.pendingSettlementCny)} />
-          <Metric label="事件选择" value={user.event} />
+          <Metric label="渠道" value={user.scheme} />
         </section>
+        {state.tasks.REV01 === "待处理" ? (
+          <Button className="h-11" onClick={() => apply((current) => confirmObserve(current, "REV01"))}>
+            完成复盘
+          </Button>
+        ) : null}
         <Card>
           <CardHeader>
-            <CardTitle>基准路线与你的路线</CardTitle>
+            <CardTitle>基准路线</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3">
+          <CardContent>
             <p className="text-sm leading-6 text-muted-foreground">
-              基准路线用同一初始条件和同一套测试规则演算：每色号采购 200 / 160 / 120，方案 A，重大事件选择控制销售。它不是某位作者的历史路线。
+              基准回放这轮先不做。限单数量和两个事件都还没定，拿现在的结果去对那张验收表会对不上。
             </p>
-            <div className="grid grid-cols-[4.5rem_1fr_1fr] gap-2 text-xs text-muted-foreground">
-              <span />
-              <span>你的路线</span>
-              <span>基准</span>
-            </div>
-            <Compare label="可用资金" user={cny(user.cashCny)} base={cny(base.cashCny)} />
-            <Compare label="确认收入" user={cny(user.recognizedCny)} base={cny(base.recognizedCny)} />
-            <Compare label="利润" user={cny(user.profitCny)} base={cny(base.profitCny)} />
-            <Compare label="履约率" user={pct(user.fulfillRate)} base={pct(base.fulfillRate)} />
           </CardContent>
         </Card>
         <Card>
@@ -100,8 +94,8 @@ export function ReviewScreen() {
             <CardTitle>说明</CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-6">
-            <Badge variant="outline" className="mb-3">预设说明，不是模型生成</Badge>
-            <p>{explain(user, base)}</p>
+            <Badge variant="outline" className="mb-3">TEST-V1</Badge>
+            <p>利润不含准备费，库存成本不含到仓加价。一单按一支算。未交付的订单还留在履约率里。</p>
           </CardContent>
         </Card>
       </main>
@@ -126,29 +120,11 @@ export function ReviewScreen() {
   );
 }
 
-function explain(user: Report, base: Report) {
-  const profit = user.profitCny - base.profitCny;
-  const cash = user.cashCny - base.cashCny;
-  const profitText = profit === 0 ? "经营利润与基准相同" : `经营利润比基准${profit > 0 ? "高" : "低"} ${cny(Math.abs(profit))}`;
-  const cashText = cash === 0 ? "期末资金与基准相同" : `期末可用资金比基准${cash > 0 ? "高" : "低"} ${cny(Math.abs(cash))}`;
-  return `${profitText}，${cashText}。差异来自采购数量、营销方案和重大事件的选择。费率与履约模式仍是测试占位。`;
-}
-
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl bg-muted/60 px-3 py-3">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 font-medium tabular-nums">{value}</p>
-    </div>
-  );
-}
-
-function Compare({ label, user, base }: { label: string; user: string; base: string }) {
-  return (
-    <div className="grid grid-cols-[4.5rem_1fr_1fr] gap-2 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="tabular-nums">{user}</span>
-      <span className="tabular-nums text-muted-foreground">{base}</span>
     </div>
   );
 }

@@ -11,13 +11,13 @@ import { cny, thb } from "@/lib/format";
 import { TEST_DATA_LABEL, TEST_PARAMS } from "@/lib/test-params";
 
 const sourceRows = [
-  { label: "名称", value: "首轮测试参数" },
+  { label: "名称", value: "TEST-V1" },
   { label: "性质", value: TEST_DATA_LABEL },
-  { label: "发布机构", value: "尚未核实" },
+  { label: "发布机构", value: "研发测试，不是正式报价" },
   { label: "原始链接", value: "无" },
   { label: "适用主体", value: "本演示的单一模拟案例" },
-  { label: "取值依据", value: "为打通页面和状态准备的占位数字" },
-  { label: "使用限制", value: "不能当作正式报价、汇率、费率或履约规则" },
+  { label: "取值依据", value: "八项技术方案里已经写明的测试参数" },
+  { label: "使用限制", value: "不能当作真实经营参数。准备费和含到仓加价本轮不入账" },
 ];
 
 export function PrepareScreen() {
@@ -58,12 +58,12 @@ export function PrepareScreen() {
           </CardHeader>
           <CardContent>
             <dl className="grid grid-cols-2 gap-3 text-sm">
-              <Item label="初始资金" value={cny(TEST_PARAMS.openingCashCny)} />
-              <Item label="采购成本" value={`${cny(TEST_PARAMS.costCny)} / 件`} />
+              <Item label="初始资金" value={cny(TEST_PARAMS.openingFundsCny)} />
+              <Item label="可用资金" value={cny(TEST_PARAMS.openingCashCny)} />
               <Item label="参考售价" value={thb(TEST_PARAMS.priceThb)} />
               <Item label="汇率" value={`1 泰铢 = ${TEST_PARAMS.fxCnyPerThb} 元`} />
-              <Item label="起订量" value={`每色号 ${TEST_PARAMS.moq} 件`} />
-              <Item label="到货" value={`确认后 ${TEST_PARAMS.leadDays} 天`} />
+              <Item label="首购" value={`整单至少 ${TEST_PARAMS.firstMoq} 支`} />
+              <Item label="到货" value={`下单后 ${TEST_PARAMS.leadDays} 天`} />
             </dl>
           </CardContent>
         </Card>

@@ -5,11 +5,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { createInitial, type Result, type SimState } from "@/lib/sim";
 
-const STORAGE_KEY = "crossveil-round-v2";
+const STORAGE_KEY = "crossveil-round-v3";
 
 type Apply = (fn: (state: SimState) => Result) => Result;
 
@@ -28,13 +29,15 @@ export function SimProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<SimState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const stateRef = useRef<SimState | null>(null);
+  stateRef.current = state;
 
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as SimState;
-        if (saved.settled) sessionStorage.removeItem(STORAGE_KEY);
+        if (saved.version !== 3 || saved.settled) sessionStorage.removeItem(STORAGE_KEY);
         else setState(saved);
       }
     } catch {
@@ -60,21 +63,30 @@ export function SimProvider({ children }: { children: React.ReactNode }) {
       ready,
       state,
       notice,
-      start: () =>
-    setState((current) => (current && !current.settled ? current : createInitial())),
+      start: () => {
+        const next = stateRef.current && !stateRef.current.settled ? stateRef.current : createInitial();
+        stateRef.current = next;
+        setState(next);
+      },
       reset: () => {
+        const next = createInitial();
+        stateRef.current = next;
         setNotice("已恢复相同的测试初始条件。");
-        setState(createInitial());
+        setState(next);
       },
       apply: (fn) => {
-        if (!state) {
+        const current = stateRef.current;
+        if (!current) {
           const missed = { ok: false, message: "尚未开始本轮经营。", state: createInitial() };
           setNotice(missed.message);
           return missed;
         }
-        const result = fn(state);
+        const result = fn(current);
+        if (result.ok) {
+          stateRef.current = result.state;
+          setState(result.state);
+        }
         setNotice(result.message);
-        if (result.ok) setState(result.state);
         return result;
       },
     };

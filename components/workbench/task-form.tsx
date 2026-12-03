@@ -1,155 +1,307 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { useSim } from "@/components/sim-provider";
 import { cny } from "@/lib/format";
 import {
-  confirmEvent,
-  confirmFulfill,
+  availableCash,
+  confirmDraft,
   confirmMarketing,
+  confirmObserve,
   confirmPurchase,
-  confirmSelect,
   currentTask,
-  previewFulfill,
+  previewDraft,
+  previewMarketing,
   previewPurchase,
+  taskRows,
+  type Draft,
   type SimState,
 } from "@/lib/sim";
-import { SKU_IDS, TEST_PARAMS, type SchemeId, type SkuId } from "@/lib/test-params";
+import { CHANNELS, SKU_IDS, type ChannelId, type SkuId } from "@/lib/test-params";
 
-export function TaskForm({
-  state,
-  onOpenEvent,
-}: {
-  state: SimState;
-  onOpenEvent: () => void;
-}) {
-  const { apply } = useSim();
-  const task = currentTask(state);
-  const [qtyText, setQtyText] = useState<Record<SkuId, string>>({ "01": "100", "02": "100", "03": "100" });
-  const [scheme, setScheme] = useState<SchemeId>("A");
-
-  const qty = useMemo(() => {
-    const next = { "01": 0, "02": 0, "03": 0 } as Record<SkuId, number>;
-    for (const sku of SKU_IDS) {
-      const parsed = Number(qtyText[sku]);
-      next[sku] = qtyText[sku].trim() === "" || Number.isNaN(parsed) ? Number.NaN : parsed;
-    }
-    return next;
-  }, [qtyText]);
-  const purchase = previewPurchase(qty, state.day);
-  const fulfill = previewFulfill(state);
-
-  if (!task) {
-    return (
-      <div className="flex flex-col gap-2 text-sm">
-        <p className="font-medium">当前没有待办</p>
-        <p className="leading-6 text-muted-foreground">
-          {state.settled ? "本轮已冻结，可以去复盘。" : "可以继续经营，推进到下一个测试节点。"}
-        </p>
-      </div>
-    );
+function readQty(text: Record<SkuId, string>): Record<SkuId, number> {
+  const next = { "01": 0, "02": 0, "03": 0 } as Record<SkuId, number>;
+  for (const sku of SKU_IDS) {
+    const parsed = Number(text[sku]);
+    next[sku] = text[sku].trim() === "" || !Number.isInteger(parsed) ? Number.NaN : parsed;
   }
+  return next;
+}
 
+export function TaskForm({ state }: { state: SimState }) {
+  const task = currentTask(state);
+  return (
+    <div className="flex flex-col gap-4">
+      {task ? (
+        <div>
+          <p className="text-xs text-muted-foreground">当前可处理</p>
+          <h2 className="mt-1 font-medium">{task.title}</h2>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{task.brief}</p>
+        </div>
+      ) : (
+        <p className="text-sm leading-6 text-muted-foreground">
+          {state.settled ? "本轮已冻结。复盘在结果页完成。" : "今天没有必须停下的任务。点下一天会承接并发货。"}
+        </p>
+      )}
+      {!state.settled && state.tasks.D01 === "待处理" ? <PurchaseBox first /> : null}
+      {!state.settled && state.tasks.D01 === "已完成" ? <PurchaseBox /> : null}
+      {!state.settled && state.tasks.D02 === "待处理" ? <MarketingBox /> : null}
+      {state.tasks.OBS01 === "待处理" ? <ObserveButton id="OBS01" label="确认已看过销售表现" /> : null}
+      {state.tasks.OBS02 === "待处理" ? <ObserveButton id="OBS02" label="确认已看过履约和资金" /> : null}
+      {!state.settled ? <DraftBox state={state} /> : null}
+      <div>
+        <p className="text-xs text-muted-foreground">全部任务</p>
+        <ul className="mt-2 flex flex-col gap-1">
+          {taskRows(state).map((item) => (
+            <li key={item.id} className="flex items-center justify-between gap-2 text-sm">
+              <span className={item.status === "待处理" ? "font-medium" : "text-muted-foreground"}>{item.title}</span>
+              <span className="text-xs text-muted-foreground">{item.status}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export function PurchaseBox({ first = false }: { first?: boolean }) {
+  const { state, apply } = useSim();
+  const [qtyText, setQtyText] = useState<Record<SkuId, string>>({ "01": "200", "02": "200", "03": "200" });
+  const qty = useMemo(() => readQty(qtyText), [qtyText]);
+  if (!state || state.settled) return null;
+  if (first && state.tasks.D01 !== "待处理") return null;
+  if (!first && state.tasks.D01 !== "已完成") return null;
+  const preview = previewPurchase(state, qty);
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        apply((current) => confirmPurchase(current, qty));
+      }}
+    >
+      <p className="text-sm font-medium">{first ? "首次采购" : "追加采购"}</p>
+      {SKU_IDS.map((sku) => (
+        <div key={sku} className="flex flex-col gap-1.5">
+          <Label htmlFor={`${first ? "first" : "more"}-${sku}`}>色号 {sku}</Label>
+          <Input
+            id={`${first ? "first" : "more"}-${sku}`}
+            inputMode="numeric"
+            className="h-11"
+            value={qtyText[sku]}
+            onChange={(event) => setQtyText((current) => ({ ...current, [sku]: event.target.value }))}
+          />
+        </div>
+      ))}
+      <Preview
+        lines={[
+          `${preview.kind} ${Number.isFinite(preview.total) ? preview.total : "—"} 支`,
+          `商品单价 ${preview.unitCost || "—"} 元，支出 ${preview.ok ? cny(preview.spendCny) : "—"}`,
+          `第 ${preview.arriveDay} 天到货。含到仓多出的 1 元不入账。`,
+          preview.arriveDay > 30 ? "到货日晚于第 30 天，这批货在本轮内到不了。" : "",
+        ].filter(Boolean)}
+        error={preview.errors[0]}
+      />
+      <Button type="submit" className="h-11" disabled={!preview.ok}>
+        确认采购
+      </Button>
+    </form>
+  );
+}
+
+export function MarketingBox() {
+  const { state, apply } = useSim();
+  const [channel, setChannel] = useState<ChannelId>("M01");
+  const [budget, setBudget] = useState("300");
+  const [focus, setFocus] = useState<SkuId[]>([...SKU_IDS]);
+  if (!state || state.settled || state.tasks.D02 !== "待处理") return null;
+  const amount = Number(budget);
+  const preview = previewMarketing(state, channel, amount, focus);
   return (
     <div className="flex flex-col gap-3">
-      <div>
-        <p className="text-xs text-muted-foreground">当前任务</p>
-        <h2 className="mt-1 font-medium">{task.title}</h2>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">{task.brief}</p>
-      </div>
-      {task.id === "select" ? (
-        <Button className="h-11" onClick={() => apply(confirmSelect)}>
-          确认选品
-        </Button>
+      <p className="text-sm font-medium">首次营销</p>
+      {(Object.keys(CHANNELS) as ChannelId[]).map((id) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => setChannel(id)}
+          className={`rounded-xl border p-3 text-left ${channel === id ? "border-foreground" : "border-border"}`}
+        >
+          <span className="font-medium">{CHANNELS[id].name}</span>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            {id === "M01" ? "不另花钱" : `每 ${CHANNELS[id].rate.toFixed(2)} 元产生 1 个付费需求`}
+          </span>
+        </button>
+      ))}
+      {channel !== "M01" ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="budget">总预算（元）</Label>
+          <Input id="budget" inputMode="decimal" className="h-11" value={budget} onChange={(event) => setBudget(event.target.value)} />
+        </div>
       ) : null}
-      {task.id === "procure" ? (
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            apply((current) => confirmPurchase(current, qty));
+      <FocusPicker focus={focus} onChange={setFocus} />
+      <Preview lines={[preview.note]} error={preview.errors[0]} />
+      <Button className="h-11" disabled={!preview.ok} onClick={() => apply((current) => confirmMarketing(current, channel, amount, focus))}>
+        确认营销
+      </Button>
+    </div>
+  );
+}
+
+function ObserveButton({ id, label }: { id: "OBS01" | "OBS02"; label: string }) {
+  const { apply } = useSim();
+  return (
+    <Button variant="outline" className="h-11" onClick={() => apply((current) => confirmObserve(current, id))}>
+      {label}
+    </Button>
+  );
+}
+
+const OPS = [
+  ["OP01", "首次采购"],
+  ["OP02", "追加采购"],
+  ["OP03", "首次营销"],
+  ["OP04", "调整预算"],
+  ["OP05", "暂停推广"],
+  ["OP06", "调整推广色号"],
+  ["OP07", "调整接单上限"],
+  ["OP08", "保持现状"],
+] as const;
+
+function DraftBox({ state }: { state: SimState }) {
+  const { apply } = useSim();
+  const [op, setOp] = useState<(typeof OPS)[number][0]>("OP08");
+  const [qtyText, setQtyText] = useState<Record<SkuId, string>>({ "01": "200", "02": "200", "03": "200" });
+  const [channel, setChannel] = useState<ChannelId>("M02");
+  const [budget, setBudget] = useState("300");
+  const [resume, setResume] = useState(true);
+  const [focus, setFocus] = useState<SkuId[]>([...SKU_IDS]);
+  const [cap, setCap] = useState(String(state.orderCap));
+  const [previewing, setPreviewing] = useState(false);
+  useEffect(() => {
+    setPreviewing(false);
+  }, [state.seq]);
+  const qty = useMemo(() => readQty(qtyText), [qtyText]);
+
+  function build(): Draft {
+    if (op === "OP01" || op === "OP02") return { op, qty };
+    if (op === "OP03") return { op, channel, budget: Number(budget), focus };
+    if (op === "OP04") return { op, budget: Number(budget), resume };
+    if (op === "OP06") return { op, focus };
+    if (op === "OP07") return { op, cap: Number(cap) };
+    return { op: op === "OP05" ? "OP05" : "OP08" };
+  }
+
+  const draft = build();
+  const preview = previewing ? previewDraft(state, draft) : null;
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border p-3">
+      <div>
+        <p className="text-sm font-medium">经营草案</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">未接入模型。选一个操作，生成草案后要再确认才会改数字。</p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {OPS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              setOp(id);
+              setPreviewing(false);
+            }}
+            className={`rounded-lg border px-2 py-2 text-left text-sm ${op === id ? "border-foreground" : "border-border"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {op === "OP01" || op === "OP02" ? (
+        <div className="flex flex-col gap-2">
+          {SKU_IDS.map((sku) => (
+            <Input
+              key={sku}
+              aria-label={`草案色号 ${sku}`}
+              inputMode="numeric"
+              className="h-11"
+              value={qtyText[sku]}
+              onChange={(event) => {
+                setQtyText((current) => ({ ...current, [sku]: event.target.value }));
+                setPreviewing(false);
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+      {op === "OP03" ? (
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-3 gap-2">
+            {(Object.keys(CHANNELS) as ChannelId[]).map((id) => (
+              <Button key={id} type="button" variant={channel === id ? "default" : "outline"} className="h-11" onClick={() => { setChannel(id); setPreviewing(false); }}>
+                {CHANNELS[id].name}
+              </Button>
+            ))}
+          </div>
+          {channel !== "M01" ? (
+            <Input inputMode="decimal" className="h-11" aria-label="草案预算" value={budget} onChange={(event) => { setBudget(event.target.value); setPreviewing(false); }} />
+          ) : null}
+          <FocusPicker focus={focus} onChange={(next) => { setFocus(next); setPreviewing(false); }} />
+        </div>
+      ) : null}
+      {op === "OP04" ? (
+        <div className="flex flex-col gap-2">
+          <Input inputMode="decimal" className="h-11" aria-label="新预算" value={budget} onChange={(event) => { setBudget(event.target.value); setPreviewing(false); }} />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={resume} onChange={(event) => { setResume(event.target.checked); setPreviewing(false); }} />
+            若已暂停，同时恢复推广
+          </label>
+        </div>
+      ) : null}
+      {op === "OP06" ? <FocusPicker focus={focus} onChange={(next) => { setFocus(next); setPreviewing(false); }} /> : null}
+      {op === "OP07" ? (
+        <Input inputMode="numeric" className="h-11" aria-label="接单上限" value={cap} onChange={(event) => { setCap(event.target.value); setPreviewing(false); }} />
+      ) : null}
+      <p className="text-xs text-muted-foreground">当前可用 {cny(availableCash(state))} · 接单上限 {state.orderCap}</p>
+      {preview ? <Preview lines={preview.lines} error={preview.ok ? undefined : preview.message} /> : null}
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="outline" className="h-11" onClick={() => setPreviewing(true)}>
+          生成草案
+        </Button>
+        <Button
+          type="button"
+          className="h-11"
+          disabled={!preview?.ok}
+          onClick={() => {
+            const result = apply((current) => confirmDraft(current, draft));
+            if (result.ok) setPreviewing(false);
           }}
         >
-          {SKU_IDS.map((sku) => (
-            <div key={sku} className="flex flex-col gap-1.5">
-              <Label htmlFor={`qty-${sku}`}>色号 {sku}</Label>
-              <Input
-                id={`qty-${sku}`}
-                inputMode="numeric"
-                className="h-11"
-                value={qtyText[sku]}
-                onChange={(event) => setQtyText((current) => ({ ...current, [sku]: event.target.value }))}
-              />
-            </div>
-          ))}
-          <Preview
-            lines={[
-              `采购 ${Number.isFinite(purchase.total) ? purchase.total : "—"} 件`,
-              `预计支出 ${Number.isFinite(purchase.spendCny) ? cny(purchase.spendCny) : "—"}`,
-              `预计第 ${purchase.arriveDay} 天到货`,
-            ]}
-            error={purchase.errors[0]}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              onClick={() => setQtyText({ "01": "100", "02": "100", "03": "100" })}
-            >
-              返回修改
-            </Button>
-            <Button type="submit" className="h-11">
-              确认采购
-            </Button>
-          </div>
-        </form>
-      ) : null}
-      {task.id === "market" ? (
-        <div className="flex flex-col gap-3">
-          {(Object.keys(TEST_PARAMS.schemes) as SchemeId[]).map((id) => {
-            const item = TEST_PARAMS.schemes[id];
-            const active = scheme === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setScheme(id)}
-                className={`rounded-xl border p-3 text-left ${active ? "border-foreground" : "border-border"}`}
-              >
-                <span className="font-medium">{item.name}</span>
-                <span className="mt-1 block text-sm text-muted-foreground">
-                  {item.note} · 预算 {cny(item.budgetCny)} · 预计 {item.units} 件订单
-                </span>
-              </button>
-            );
-          })}
-          <Preview lines={["确认后只记账。订单在下一次继续经营时生成，当前预览不是实际订单。"]} />
-          <Button className="h-11" onClick={() => apply((current) => confirmMarketing(current, scheme))}>
-            确认投入
-          </Button>
-        </div>
-      ) : null}
-      {task.id === "event" ? (
-        <Button className="h-11" onClick={onOpenEvent}>
-          处理重大事件
+          确认执行
         </Button>
-      ) : null}
-      {task.id === "fulfill" ? (
-        <div className="flex flex-col gap-3">
-          <Preview
-            lines={fulfill.lines.map((line) => `色号 ${line.sku} 交付 ${line.qty} 件`)}
-            error={fulfill.ok ? undefined : fulfill.message}
-          />
-          <Button className="h-11" onClick={() => apply(confirmFulfill)} disabled={!fulfill.ok}>
-            确认履约
-          </Button>
-        </div>
-      ) : null}
+      </div>
+    </div>
+  );
+}
+
+function FocusPicker({ focus, onChange }: { focus: SkuId[]; onChange: (next: SkuId[]) => void }) {
+  return (
+    <div className="flex gap-2">
+      {SKU_IDS.map((sku) => {
+        const on = focus.includes(sku);
+        return (
+          <button
+            key={sku}
+            type="button"
+            onClick={() => onChange(on ? focus.filter((item) => item !== sku) : [...focus, sku])}
+            className={`h-11 flex-1 rounded-lg border text-sm ${on ? "border-foreground" : "border-border text-muted-foreground"}`}
+          >
+            色号 {sku}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -162,96 +314,6 @@ function Preview({ lines, error }: { lines: string[]; error?: string }) {
         <p key={line}>{line}</p>
       ))}
       {error ? <p className="text-destructive">{error}</p> : null}
-    </div>
-  );
-}
-
-export function EventEditor({
-  state,
-  onClose,
-}: {
-  state: SimState;
-  onClose: () => void;
-}) {
-  const { apply } = useSim();
-  const [choice, setChoice] = useState<"reorder" | "hold" | "custom" | null>(null);
-  const [custom, setCustom] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  function confirm() {
-    if (!choice) {
-      setLocalError("先选择一个方案。");
-      return;
-    }
-    const result = apply((current) => confirmEvent(current, choice, custom));
-    if (!result.ok) setLocalError(result.message);
-    else onClose();
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-2 text-sm">
-        <Stat label="可用资金" value={cny(state.cashCny)} />
-        <Stat label="可售库存" value={`${Object.values(state.onHand).reduce((sum, value) => sum + value, 0)} 件`} />
-      </div>
-      {(
-        [
-          ["reorder", "追加采购", "承接新增订单，并按测试数量补货。"],
-          ["hold", "控制销售", "不承接新增需求，也不追加采购。"],
-          ["custom", "自定义方案", "只能写成「追加采购」或「控制销售」。"],
-        ] as const
-      ).map(([id, title, text]) => (
-        <button
-          key={id}
-          type="button"
-          onClick={() => {
-            setChoice(id);
-            setLocalError(null);
-          }}
-          className={`rounded-xl border p-3 text-left ${choice === id ? "border-foreground" : "border-border"}`}
-        >
-          <span className="font-medium">{title}</span>
-          <span className="mt-1 block text-sm text-muted-foreground">{text}</span>
-        </button>
-      ))}
-      {choice === "custom" ? (
-        <Textarea
-          value={custom}
-          className="min-h-24 text-base"
-          placeholder="例如：追加采购 60"
-          onChange={(event) => setCustom(event.target.value)}
-        />
-      ) : null}
-      {localError ? <p className="text-sm text-destructive">{localError}</p> : null}
-      <div className="grid grid-cols-2 gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11"
-          onClick={() => {
-            setChoice(null);
-            setCustom("");
-            setLocalError(null);
-          }}
-        >
-          返回修改
-        </Button>
-        <Button type="button" className="h-11" onClick={confirm}>
-          确认执行
-        </Button>
-      </div>
-      <Button type="button" variant="ghost" className="h-11" onClick={onClose}>
-        暂时关闭，查看经营数据
-      </Button>
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg bg-muted/70 px-3 py-2">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="font-medium tabular-nums">{value}</p>
     </div>
   );
 }

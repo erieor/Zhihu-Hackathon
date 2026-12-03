@@ -11,7 +11,7 @@ import { useSim } from "@/components/sim-provider";
 const steps = [
   { title: "理解商业", text: "先看清商品、资金和这一轮要守住的目标。" },
   { title: "模拟经营", text: "采购、投放、履约都先预览，确认后才改数字。" },
-  { title: "决策复盘", text: "用同一套规则对照一条基准路线。" },
+  { title: "决策复盘", text: "结算后看这一轮的资金、履约和决策记录。" },
 ];
 
 export function HomeScreen() {

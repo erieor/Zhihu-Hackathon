@@ -3,14 +3,14 @@
 import { Badge } from "@/components/ui/badge";
 import { SourceMark } from "@/components/source-mark";
 import { cny, pct, thb } from "@/lib/format";
+import { MarketingBox, PurchaseBox } from "@/components/workbench/task-form";
 import {
-  cogsCny,
+  availableCash,
+  channelName,
   inventoryAssetCny,
-  logisticsCny,
   pendingQty,
   pendingSettlementCny,
   phaseKey,
-  platformFeeCny,
   fulfillRate,
   profitCny,
   purchaseSpend,
@@ -34,11 +34,11 @@ export type ModuleId =
 
 const moneySource = [
   { label: "性质", value: TEST_DATA_LABEL },
-  { label: "汇率", value: `1 泰铢 = ${TEST_PARAMS.fxCnyPerThb} 元` },
-  { label: "平台费", value: `${TEST_PARAMS.platformRate * 100}% ，从确认收入中扣除` },
-  { label: "物流", value: `${cny(TEST_PARAMS.logisticsCnyPerUnit)} / 件，履约时从可用资金扣除` },
-  { label: "回款", value: `第 20 天把当时确认收入的 ${TEST_PARAMS.payoutRate * 100}% 转入现金` },
-  { label: "使用限制", value: "正式费率、税务和回款周期待核实" },
+  { label: "汇率", value: `1 泰铢 = ${TEST_PARAMS.fxCnyPerThb} 元，按每一单折成人民币后四舍五入到分` },
+  { label: "平台费", value: "售价的 15%，在交付时确认" },
+  { label: "履约", value: "每单 3 元，发货时支付。每天最多发 30 单" },
+  { label: "回款", value: "交付后 8 天把待结算款转入现金" },
+  { label: "本轮不入账", value: "准备费，以及含到仓比商品单价多出的每支 1 元" },
 ];
 
 export function ModulePanel({ state, module }: { state: SimState; module: ModuleId }) {
@@ -56,21 +56,22 @@ export function ModulePanel({ state, module }: { state: SimState; module: Module
 function Overview({ state }: { state: SimState }) {
   const pending = pendingQty(state);
   const stock = SKU_IDS.reduce((sum, sku) => sum + sellable(state, sku), 0);
+  const waiting = Object.values(state.demand).reduce((sum, value) => sum + value, 0);
   const risks = [
-    state.cashCny < 8_000 ? "可用资金偏低" : null,
-    pending > stock ? "待履约高于可售库存" : null,
-    state.major === "待处理" ? "重大事件尚未处理" : null,
+    availableCash(state) < 1_000 ? "可用资金偏低" : null,
+    pending > 0 && stock === 0 ? "有待发货订单，但没有可售库存" : null,
   ].filter(Boolean);
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-        <Kpi label="可用资金" value={cny(state.cashCny)} />
+        <Kpi label="可用资金" value={cny(availableCash(state))} />
         <Kpi label="销售额" value={thb(salesThb(state))} />
         <Kpi label="确认收入" value={cny(recognizedCny(state))} />
         <Kpi label="利润" value={cny(profitCny(state))} />
         <Kpi label="可售库存" value={`${stock} 件`} />
-        <Kpi label="待履约" value={`${pending} 件`} />
+        <Kpi label="待发货" value={`${pending} 单`} />
       </div>
+      <p className="text-sm text-muted-foreground">今日尚未承接的需求 {waiting}。点下一天才会接单，接不下的部分不留到明天。</p>
       <section className="rounded-xl border p-3">
         <h2 className="font-medium">阶段 {phaseKey(state)}</h2>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
@@ -104,7 +105,7 @@ function Product() {
             <Badge variant="secondary">固定</Badge>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            成本 {cny(TEST_PARAMS.costCny)} · 参考售价 {thb(TEST_PARAMS.priceThb)}
+            售价 {thb(TEST_PARAMS.priceThb)} · 约 {cny(Math.round(TEST_PARAMS.priceThb * TEST_PARAMS.fxCnyPerThb * 100) / 100)} / 单
           </p>
           <p className="mt-1 text-sm text-muted-foreground">市场资料和合规信息待核实，这里不展示成已证实事实。</p>
         </article>
@@ -118,8 +119,9 @@ function Purchase({ state }: { state: SimState }) {
     <div className="flex flex-col gap-3">
       <SectionTitle title="采购记录" extra={<Badge variant="outline">{TEST_DATA_LABEL}</Badge>} />
       <p className="text-sm leading-6 text-muted-foreground">
-        起订量每色号 {TEST_PARAMS.moq} 件。未到货不计入可售。本测试里，首批采购之后的追加只在重大事件中开放。
+        首购整单至少 {TEST_PARAMS.firstMoq} 支，补货至少 {TEST_PARAMS.reorderMoq} 支，单次最多 {TEST_PARAMS.orderMax} 支。某个色号可以是 0。未到货不能卖。
       </p>
+      <PurchaseBox first={state.purchases.length === 0} />
       {state.purchases.length === 0 ? (
         <p className="text-sm text-muted-foreground">还没有采购单。</p>
       ) : (
@@ -141,21 +143,34 @@ function Purchase({ state }: { state: SimState }) {
 }
 
 function Marketing({ state }: { state: SimState }) {
-  const scheme = state.scheme ? TEST_PARAMS.schemes[state.scheme] : null;
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle title="营销与销售" />
       <div className="grid grid-cols-2 gap-2">
         <Kpi label="参考售价" value={thb(TEST_PARAMS.priceThb)} />
         <Kpi label="已投入" value={cny(state.marketingSpendCny)} />
+        <Kpi label="渠道" value={channelName(state.channel)} />
+        <Kpi label="剩余预算" value={cny(state.budgetLeft)} />
       </div>
       <p className="text-sm leading-6 text-muted-foreground">
-        {scheme
-          ? `${scheme.name}已确认。订单由规则生成，不能手动新建。`
-          : "尚未确认方案。未来订单只是方案上的预计，推进时间后才变成实际订单。"}
+        {state.channel
+          ? `${channelName(state.channel)}${state.paused ? "，推广已暂停" : ""}。自然需求每天仍在。订单由引擎生成，不能手填。`
+          : "还没选渠道。选完之后，今天的需求才会生成。"}
       </p>
+      <MarketingBox />
     </div>
   );
+}
+
+function orderGroups(state: SimState) {
+  const groups = new Map<string, { key: string; day: number; sku: string; source: string; status: string; count: number }>();
+  for (const order of state.orders) {
+    const key = `${order.day}-${order.sku}-${order.source}-${order.status}`;
+    const current = groups.get(key);
+    if (current) current.count += 1;
+    else groups.set(key, { key, day: order.day, sku: order.sku, source: order.source, status: order.status, count: 1 });
+  }
+  return [...groups.values()].slice(-12);
 }
 
 function Orders({ state }: { state: SimState }) {
@@ -163,18 +178,15 @@ function Orders({ state }: { state: SimState }) {
     <div className="flex flex-col gap-3">
       <SectionTitle title="订单" />
       {state.orders.length === 0 ? (
-        <p className="text-sm text-muted-foreground">还没有订单。营销确认后，要等继续经营才会生成。</p>
+        <p className="text-sm text-muted-foreground">还没有订单。选完营销后，点下一天才会承接。</p>
       ) : (
-        state.orders.map((order) => (
-          <article key={order.id} className="rounded-xl border p-3 text-sm">
+        orderGroups(state).map((group) => (
+          <article key={group.key} className="rounded-xl border p-3 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-medium">色号 {order.sku}</span>
-              <span className="text-muted-foreground">第 {order.day} 天</span>
+              <span className="font-medium">色号 {group.sku} · {group.count} 单</span>
+              <span className="text-muted-foreground">第 {group.day} 天</span>
             </div>
-            <p className="mt-2">数量 {order.qty} · 已交付 {order.shipped} · {thb(order.amountThb)}</p>
-            <p className="mt-1 text-muted-foreground">
-              支付 {order.pay} · 履约 {order.fulfill} · 售后 {order.afterSale}
-            </p>
+            <p className="mt-2">{group.source === "paid" ? "付费" : "自然"} · {group.status}</p>
           </article>
         ))
       )}
@@ -199,7 +211,7 @@ function StockRow({ sku, state }: { sku: SkuId; state: SimState }) {
   return (
     <article className="rounded-xl border p-3 text-sm">
       <h3 className="font-medium">色号 {sku}</h3>
-      <p className="mt-2">可售 {sellable(state, sku)} · 在途 {state.inbound[sku]} · 待履约 {pending}</p>
+      <p className="mt-2">可售 {sellable(state, sku)} · 仓内 {state.onHand[sku]} · 预留 {state.reserved[sku]} · 在途 {state.inbound[sku]} · 待发货 {pending}</p>
     </article>
   );
 }
@@ -217,12 +229,12 @@ function Logistics({ state }: { state: SimState }) {
             <span>采购批次</span>
             <Badge variant="secondary">{purchase.status === "在途" ? "运输中" : "已到货"}</Badge>
           </div>
-          <p className="mt-2 text-muted-foreground">预计第 {purchase.arriveDay} 天 · 费用含在采购支出中</p>
+          <p className="mt-2 text-muted-foreground">预计第 {purchase.arriveDay} 天 · 按商品单价入账，不含到仓加价</p>
         </article>
       ))}
       <article className="rounded-xl border p-3 text-sm">
-        <p>已交付 {state.orders.reduce((sum, order) => sum + order.shipped, 0)} 件</p>
-        <p className="mt-1 text-muted-foreground">物流费 {cny(logisticsCny(state))} · 未交付订单不视为完成</p>
+        <p>已发货 {state.orders.filter((order) => order.status !== "待发货").length} 单</p>
+        <p className="mt-1 text-muted-foreground">履约费 {cny(state.fulfillmentCny)} · 发货后 3 天交付，再过 8 天回款</p>
       </article>
     </div>
   );
@@ -230,17 +242,22 @@ function Logistics({ state }: { state: SimState }) {
 
 function Finance({ state }: { state: SimState }) {
   const rows = [
-    ["初始资金", cny(TEST_PARAMS.openingCashCny)],
-    ["可用资金", cny(state.cashCny)],
+    ["初始资金", cny(TEST_PARAMS.openingFundsCny)],
+    ["准备费（未入账）", cny(TEST_PARAMS.prepFeeCny)],
+    ["保证金（不可用）", cny(TEST_PARAMS.depositCny)],
+    ["现金", cny(state.cashCny)],
+    ["履约预留", cny(state.fulfillReserveCny)],
+    ["可用资金", cny(availableCash(state))],
     ["已到账", cny(state.collectedCny)],
     ["待结算", cny(pendingSettlementCny(state))],
     ["销售额", thb(salesThb(state))],
     ["确认收入", cny(recognizedCny(state))],
     ["采购支出", cny(purchaseSpend(state))],
     ["营销费用", cny(state.marketingSpendCny)],
-    ["平台费用", cny(platformFeeCny(state))],
-    ["物流费用", cny(logisticsCny(state))],
-    ["出库成本", cny(cogsCny(state))],
+    ["达人佣金", cny(state.commissionCny)],
+    ["平台费用", cny(state.platformFeeCny)],
+    ["履约费用", cny(state.fulfillmentCny)],
+    ["出库成本", cny(state.cogsCny)],
     ["库存资产", cny(inventoryAssetCny(state))],
     ["经营利润", cny(profitCny(state))],
     ["履约率", pct(fulfillRate(state))],
@@ -249,7 +266,7 @@ function Finance({ state }: { state: SimState }) {
     <div className="flex flex-col gap-3">
       <SectionTitle title="财务" extra={<SourceMark title="计算依据" rows={moneySource} />} />
       <p className="text-sm leading-6 text-muted-foreground">
-        销售额是订单金额，不等于到账现金。确认收入只统计已交付部分，并已扣除测试平台费。
+        销售额是已承接订单的泰铢金额。确认收入在交付时入账，并已扣除平台费。准备费和含到仓多出的 1 元没有进利润。
       </p>
       <dl className="overflow-hidden rounded-xl border">
         {rows.map(([label, value]) => (

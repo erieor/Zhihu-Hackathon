@@ -18,13 +18,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -33,8 +26,8 @@ import {
 } from "@/components/ui/sheet";
 import { useSim } from "@/components/sim-provider";
 import { ModulePanel, type ModuleId } from "@/components/workbench/module-panel";
-import { EventEditor, TaskForm } from "@/components/workbench/task-form";
-import { advance, advanceBlocker, currentTask, PHASES, phaseKey } from "@/lib/sim";
+import { TaskForm } from "@/components/workbench/task-form";
+import { advance, advanceBlocker, currentTask, endEarly, PHASES, phaseKey } from "@/lib/sim";
 import { TEST_DATA_LABEL, TEST_PARAMS } from "@/lib/test-params";
 
 const modules: { id: ModuleId; label: string; icon: typeof PackageIcon }[] = [
@@ -54,11 +47,7 @@ export function Workbench() {
   const [module, setModule] = useState<ModuleId>("overview");
   const [navOpen, setNavOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
-  const [eventOpen, setEventOpen] = useState(false);
-
-  useEffect(() => {
-    if (state?.major === "待处理") setEventOpen(true);
-  }, [state?.major, state?.day]);
+  const [confirmEnd, setConfirmEnd] = useState(false);
 
   useEffect(() => {
     if (state && !currentTask(state)) setTaskOpen(false);
@@ -69,7 +58,7 @@ export function Workbench() {
     return (
       <div className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center gap-4 px-4">
         <h1 className="text-xl font-semibold">还没有开始本轮</h1>
-        <p className="text-sm text-muted-foreground">从第 1 天开始。确认选品之后才会进入采购。</p>
+        <p className="text-sm text-muted-foreground">从案例准备确认条件后，进入第 1 天。</p>
         <Button className="h-11" onClick={() => start()}>
           开始经营
         </Button>
@@ -77,14 +66,9 @@ export function Workbench() {
     );
   }
 
-  const task = currentTask(state);
   const blocker = advanceBlocker(state);
   const phase = phaseKey(state);
-
-  function openTask() {
-    if (task?.id === "event") setEventOpen(true);
-    else setTaskOpen(true);
-  }
+  const advanceLabel = state.day >= TEST_PARAMS.horizonDays ? "完成今天并结算" : "下一天";
 
   return (
     <div className="min-h-dvh bg-muted/30 lg:grid lg:h-dvh lg:grid-cols-[13.75rem_minmax(0,1fr)_22rem] lg:overflow-hidden lg:bg-background">
@@ -131,11 +115,25 @@ export function Workbench() {
       </div>
       <aside className="hidden border-l lg:flex lg:flex-col lg:overflow-y-auto">
         <div className="flex flex-col gap-4 p-4">
-          <TaskForm state={state} onOpenEvent={() => setEventOpen(true)} />
+          <TaskForm state={state} />
           <Button className="h-11" disabled={Boolean(blocker)} onClick={() => apply(advance)}>
-            继续经营
+            {advanceLabel}
           </Button>
           {blocker ? <p className="text-xs leading-5 text-muted-foreground">{blocker}</p> : null}
+          {!state.settled ? (
+            confirmEnd ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs leading-5 text-muted-foreground">提前结束会停在今天，不清算库存，也不再往后算。</p>
+                <Button variant="outline" className="h-11" onClick={() => { apply(endEarly); setConfirmEnd(false); }}>
+                  确认提前结束
+                </Button>
+              </div>
+            ) : (
+              <Button variant="ghost" className="h-11" onClick={() => setConfirmEnd(true)}>
+                提前结束
+              </Button>
+            )
+          ) : null}
           {state.settled ? (
             <div className="grid grid-cols-2 gap-2">
               <Button className="h-11" onClick={() => reset()}>
@@ -161,11 +159,11 @@ export function Workbench() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" className="h-11" onClick={openTask} disabled={!task}>
-              进入任务
+            <Button variant="outline" className="h-11" onClick={() => setTaskOpen(true)}>
+              任务
             </Button>
             <Button className="h-11" disabled={Boolean(blocker)} onClick={() => apply(advance)}>
-              继续经营
+              {advanceLabel}
             </Button>
           </div>
         )}
@@ -192,20 +190,10 @@ export function Workbench() {
             <SheetDescription>确认前只预览。失败不会改动现有数字。</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-6">
-            <TaskForm state={state} onOpenEvent={() => { setTaskOpen(false); setEventOpen(true); }} />
+            <TaskForm state={state} />
           </div>
         </SheetContent>
       </Sheet>
-      <Dialog open={eventOpen && state.major === "待处理"} onOpenChange={setEventOpen}>
-        <DialogContent className="max-h-[min(100dvh-2rem,44rem)] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>重大经营事件</DialogTitle>
-            <DialogDescription>模拟时间已暂停。关掉窗口不算处理完成。</DialogDescription>
-          </DialogHeader>
-          <p className="font-medium">达人推广后需求增长</p>
-          <EventEditor state={state} onClose={() => setEventOpen(false)} />
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
